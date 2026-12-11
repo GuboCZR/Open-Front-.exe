@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau de bord téléphone</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --txt:#e6e8ec; --accent:#4f8cff; --ok:#3ecf6f; --bad:#e05555; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt); font-family:'Segoe UI',system-ui,sans-serif; min-height:100vh; }
+  header { padding:16px 24px; background:var(--card); display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; font-weight:600; }
+  #status { font-size:13px; padding:4px 12px; border-radius:20px; background:var(--bad); }
+  #status.on { background:var(--ok); color:#08210f; }
+  nav { display:flex; gap:4px; padding:12px 24px 0; }
+  nav button { background:none; border:none; color:#8a90a0; font-size:15px; padding:10px 18px; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.active { color:var(--txt); border-color:var(--accent); }
+  main { padding:24px; max-width:1100px; margin:0 auto; }
+  .card { background:var(--card); border-radius:12px; padding:20px; margin-bottom:16px; }
+  .muted { color:#8a90a0; font-size:13px; }
+  #sms-list .msg { padding:10px 0; border-bottom:1px solid #262a33; }
+  #sms-list .msg:last-child { border-bottom:none; }
+  #sms-list .num { color:var(--accent); font-weight:600; font-size:14px; }
+  #sms-list .body { margin-top:2px; white-space:pre-wrap; word-break:break-word; }
+  #photo-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px; }
+  .thumb { position:relative; border-radius:8px; overflow:hidden; background:#000; aspect-ratio:1; cursor:pointer; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb .lbl { position:absolute; bottom:0; left:0; right:0; padding:4px 8px; font-size:11px; background:linear-gradient(transparent,rgba(0,0,0,.75)); }
+  #viewer { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:10; }
+  #viewer img, #viewer video { max-width:92vw; max-height:92vh; }
+  #call .row { display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  #call code { background:#000; padding:8px 14px; border-radius:8px; font-size:13px; }
+  .btn { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:10px 18px; font-size:14px; cursor:pointer; }
+  .btn.ghost { background:#2a2e38; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📱 Tableau de bord téléphone</h1>
+  <span id="status">Hors ligne</span>
+  <button class="btn ghost" onclick="refreshAll()" style="margin-left:auto">Rafraîchir</button>
+</header>
+
+<nav>
+  <button id="tab-photos" class="active" onclick="showTab('photos')">Photos</button>
+  <button id="tab-sms" onclick="showTab('sms')">Messages</button>
+  <button id="tab-call" onclick="showTab('call')">Appels & casque</button>
+</nav>
+
+<main>
+  <section id="panel-photos">
+    <div class="card">
+      <p class="muted">Dernières photos et vidéos du téléphone (DCIM / Pictures).</p>
+    </div>
+    <div id="photo-grid"></div>
+  </section>
+
+  <section id="panel-sms" class="hidden">
+    <div class="card">
+      <p class="muted">50 derniers SMS reçus. Nécessite le débogage USB ; certains téléphones (Samsung, Xiaomi) bloquent la lecture SMS via adb : utilise alors Phone Link (voir onglet Appels).</p>
+    </div>
+    <div class="card" id="sms-list"></div>
+  </section>
+
+  <section id="panel-call" class="hidden">
+    <div class="card" id="call">
+      <h2 style="font-size:16px;margin-bottom:8px">Entendre les appels dans le casque du PC</h2>
+      <ol style="margin-left:20px;line-height:1.9;font-size:14px">
+        <li>Active le Bluetooth sur le PC et sur le téléphone.</li>
+        <li>Sur le téléphone : <b>Paramètres → Bluetooth</b> → appaire ton PC.</li>
+        <li>Lors d'un appel, appuie sur l'icône haut-parleur et choisis <b>ton PC</b> comme sortie audio.</li>
+        <li>Sur Windows, accepte la main libre (Hands-Free) si demandé : le micro du casque sert de micro.</li>
+      </ol>
+      <div class="row">
+        <button class="btn" onclick="openBt()">Ouvrir les réglages Bluetooth Windows</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="font-size:16px;margin-bottom:8px">SMS et notifications sur le PC</h2>
+      <p style="font-size:14px;line-height:1.8">
+        Si l'onglet Messages reste vide, installe
+        <b>Microsoft Phone Link</b> (déjà inclus dans Windows 10/11) ou
+        <b>KDE Connect</b> : ils affichent SMS, notifications et photos en continu.
+      </p>
+      <div class="row">
+        <button class="btn" onclick="openPhoneLink()">Ouvrir Phone Link</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="card hidden" id="error-box" style="border:1px solid var(--bad)">
+    <p id="error-msg" style="color:var(--bad);font-size:14px"></p>
+    <p class="muted" style="margin-top:8px">
+      Vérifie : 1) <code>adb devices</code> liste bien le téléphone, 2) le débogage USB est activé
+      (Paramètres → Options pour développeurs), 3) le serveur <code>server.py</code> est lancé.
+    </p>
+  </div>
+</main>
+
+<div id="viewer" onclick="this.style.display='none'"></div>
+
+<script>
+const API = location.origin;
+
+function showTab(name) {
+  for (const t of ['photos','sms','call']) {
+    document.getElementById('panel-'+t).classList.toggle('hidden', t !== name);
+    document.getElementById('tab-'+t).classList.toggle('active', t === name);
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.classList.remove('hidden');
+  document.getElementById('error-msg').textContent = msg;
+}
+
+async function api(p) {
+  const r = await fetch(API + p);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Erreur ' + r.status);
+  return j;
+}
+
+async function refreshStatus() {
+  const el = document.getElementById('status');
+  try {
+    const j = await api('/api/status');
+    el.textContent = j.online ? 'Téléphone connecté' : 'Téléphone débranché';
+    el.classList.toggle('on', j.online);
+  } catch { el.textContent = 'Serveur éteint'; el.classList.remove('on'); }
+}
+
+async function loadPhotos() {
+  try {
+    const { photos } = await api('/api/photos');
+    const grid = document.getElementById('photo-grid');
+    grid.innerHTML = '';
+    for (const p of photos.slice(0, 60)) {
+      const isVideo = /\.(mp4|mov)$/i.test(p.name);
+      const url = `${API}/api/photo?dir=${encodeURIComponent(p.dir)}&name=${encodeURIComponent(p.name)}`;
+      const div = document.createElement('div');
+      div.className = 'thumb';
+      div.innerHTML = isVideo
+        ? `<video src="${url}" preload="metadata" muted></video><div class="lbl">▶ ${p.name}</div>`
+        : `<img src="${url}" loading="lazy" alt="${p.name}"><div class="lbl">${p.name}</div>`;
+      div.onclick = () => {
+        const v = document.getElementById('viewer');
+        v.innerHTML = isVideo ? `<video src="${url}" controls autoplay></video>` : `<img src="${url}">`;
+        v.style.display = 'flex';
+      };
+      grid.appendChild(div);
+    }
+    if (!photos.length) grid.innerHTML = '<p class="muted">Aucune photo trouvée (branche le téléphone et réessaie).</p>';
+  } catch (e) { showError('Photos : ' + e.message); }
+}
+
+async function loadSms() {
+  try {
+    const { sms } = await api('/api/sms');
+    const list = document.getElementById('sms-list');
+    list.innerHTML = sms.length ? '' : '<p class="muted">Aucun SMS lu — voir la note ci-dessus.</p>';
+    for (const m of sms) {
+      const d = new Date(+m.date);
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `<div class="num">${m.from} <span class="muted">${isNaN(d) ? '' : d.toLocaleString('fr-FR')}</span></div><div class="body"></div>`;
+      div.querySelector('.body').textContent = m.body;
+      list.appendChild(div);
+    }
+  } catch (e) { showError('Messages : ' + e.message); }
+}
+
+function openBt() { fetch(API + '/open', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ target: 'bluetooth' }) }); }
+function openPhoneLink() { fetch(API + '/open', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ target: 'phonelink' }) }); }
+
+function refreshAll() { refreshStatus(); loadPhotos(); loadSms(); }
+refreshAll();
+setInterval(refreshStatus, 10000);
+</script>
+</body>
+</html>
